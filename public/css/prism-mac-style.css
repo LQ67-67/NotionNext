@@ -89,6 +89,12 @@ pre.notion-code {
   -webkit-overflow-scrolling: touch;
 }
 
+pre.notion-code:not(.language-mermaid) > code {
+  background: transparent !important;
+  color: inherit !important;
+  text-shadow: none !important;
+}
+
 /* 5. 智能折叠 S1 极简 UI */
 .collapse-wrapper {
   margin: 1rem 0;
@@ -451,3 +457,9 @@ html.dark .code-side-panel-drawer {
 .code-toolbar .token.keyword { color: #ff7ab2; }
 .code-toolbar .token.function,
 .code-toolbar .token.class-name { color: #ffd479; }
+.code-toolbar .token.operator,
+.code-toolbar .token.entity,
+.code-toolbar .token.url { background: transparent; color: #79c0ff; }
+.code-toolbar .token.regex,
+.code-toolbar .token.important,
+.code-toolbar .token.variable { background: transparent; color: #ffa657; }

@@ -321,14 +321,13 @@ export const Style = () => {
       #theme-endspace #notion-article .notion-property-title,
       #theme-endspace #notion-article .notion-simple-table,
       #theme-endspace #notion-article .notion-table,
-      #theme-endspace #notion-article .notion-code,
       #theme-endspace #notion-article .notion-equation {
         color: var(--endspace-text-primary) !important;
       }
 
       #theme-endspace #notion-article p,
       #theme-endspace #notion-article li,
-      #theme-endspace #notion-article span,
+      #theme-endspace #notion-article span:not(.code-toolbar span):not(.notion-code span):not(pre span):not(.mermaid span),
       #theme-endspace #notion-article figcaption,
       #theme-endspace #notion-article .notion-text,
       #theme-endspace #notion-article .notion-list,
@@ -441,11 +440,26 @@ export const Style = () => {
       }
 
       /* Code Blocks */
-      #notion-article pre {
+      #theme-endspace #notion-article pre:not(.language-mermaid):not(.mermaid) {
         background: #18181b !important;
         border: 1px solid rgba(0,0,0,0.1);
         border-radius: 4px !important;
         box-shadow: var(--endspace-shadow-base);
+        color: rgba(255, 255, 255, 0.9) !important;
+      }
+
+      #theme-endspace #notion-article .code-toolbar {
+        color: rgba(255, 255, 255, 0.9);
+      }
+
+      #theme-endspace #notion-article pre:not(.language-mermaid):not(.mermaid) > code {
+        background: transparent !important;
+        color: inherit !important;
+        text-shadow: none !important;
+      }
+
+      #theme-endspace #notion-article .code-toolbar > .toolbar > .toolbar-item > span {
+        color: rgba(255, 255, 255, 0.82) !important;
       }
 
       /* ============================================
