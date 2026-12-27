@@ -30,6 +30,11 @@ export const LoadingCover = () => {
 
   // Resource loading tracking and smooth animation
   useEffect(() => {
+    // Loading already finished; do not restart timers/rAF loops
+    if (hasCompletedRef.current) {
+      return undefined
+    }
+
     // Prevent body scroll during loading
     document.body.style.overflow = 'hidden'
 
@@ -41,72 +46,99 @@ export const LoadingCover = () => {
     // Track resources
     let totalResources = 0
     let loadedResources = 0
+    const trackedImages = []
+    const onResourceSettled = () => {
+      loadedResources++
+    }
 
     // Count initial resources
     const countResources = () => {
       const images = document.images
       totalResources = Math.max(1, images.length)
-      
-      // Count already loaded images
+
       for (let i = 0; i < images.length; i++) {
-        if (images[i].complete) loadedResources++
-      }
-      
-      // Add event listeners for remaining images
-      for (let i = 0; i < images.length; i++) {
-        if (!images[i].complete) {
-          images[i].addEventListener('load', () => { loadedResources++ })
-          images[i].addEventListener('error', () => { loadedResources++ })
+        if (images[i].complete) {
+          loadedResources++
+        } else {
+          images[i].addEventListener('load', onResourceSettled, { once: true })
+          images[i].addEventListener('error', onResourceSettled, { once: true })
+          trackedImages.push(images[i])
         }
       }
     }
     countResources()
 
-    // Smooth animation loop using requestAnimationFrame
+    // Smooth animation loop using requestAnimationFrame (stops automatically at 100%)
     let rafId = null
+    let progressInterval = null
+    let lastRenderedProgress = Math.floor(displayProgressRef.current)
+
+    const stopPolling = () => {
+      if (progressInterval !== null) {
+        clearInterval(progressInterval)
+        progressInterval = null
+      }
+    }
+
     const animate = () => {
       const target = targetProgressRef.current
       const current = displayProgressRef.current
-      
+
       if (current < target) {
-        // Smooth easing - larger step when further from target
         const diff = target - current
         const step = Math.max(0.5, diff * 0.15)
         displayProgressRef.current = Math.min(target, current + step)
-        setDisplayProgress(Math.floor(displayProgressRef.current))
+        const nextInt = Math.floor(displayProgressRef.current)
+        if (nextInt !== lastRenderedProgress) {
+          lastRenderedProgress = nextInt
+          setDisplayProgress(nextInt)
+        }
       }
-      
+
+      if (displayProgressRef.current >= 100) {
+        rafId = null
+        stopPolling()
+        return
+      }
+
       rafId = requestAnimationFrame(animate)
     }
     rafId = requestAnimationFrame(animate)
 
     // Update target progress based on actual loading
-    const progressInterval = setInterval(() => {
-      const realProgress = totalResources > 0 
-        ? Math.floor((loadedResources / totalResources) * 100) 
+    progressInterval = setInterval(() => {
+      const realProgress = totalResources > 0
+        ? Math.floor((loadedResources / totalResources) * 100)
         : 0
-      
-      // When onLoading becomes false, go to 100
+
       if (!onLoading) {
         targetProgressRef.current = 100
+        stopPolling()
       } else {
-        // Use real progress, cap at 90 until fully loaded
-        targetProgressRef.current = Math.min(90, Math.max(targetProgressRef.current, realProgress))
+        targetProgressRef.current = Math.min(
+          90,
+          Math.max(targetProgressRef.current, realProgress)
+        )
       }
-    }, 30)
+    }, 60)
 
     // Max wait timer - force complete after timeout
     const maxWaitTimer = setTimeout(() => {
       if (!hasCompletedRef.current) {
         targetProgressRef.current = 100
+        stopPolling()
       }
     }, 5000)
 
     return () => {
       clearTimeout(initTimer)
-      clearInterval(progressInterval)
+      stopPolling()
       clearTimeout(maxWaitTimer)
-      if (rafId) cancelAnimationFrame(rafId)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      trackedImages.forEach(img => {
+        img.removeEventListener('load', onResourceSettled)
+        img.removeEventListener('error', onResourceSettled)
+      })
       document.body.style.overflow = ''
     }
   }, [onLoading])
@@ -115,19 +147,23 @@ export const LoadingCover = () => {
   useEffect(() => {
     if (displayProgress >= 100 && !hasCompletedRef.current) {
       hasCompletedRef.current = true
-      
-      // Immediately start exit sequence
       setPhase('complete')
-      
+
+      let fadeoutTimer = null
+      let hideTimer = null
       const sweepTimer = setTimeout(() => {
         setPhase('sweeping')
-        setTimeout(() => {
+        fadeoutTimer = setTimeout(() => {
           setPhase('fadeout')
-          setTimeout(() => setIsVisible(false), 300)
+          hideTimer = setTimeout(() => setIsVisible(false), 300)
         }, 400)
       }, 100)
 
-      return () => clearTimeout(sweepTimer)
+      return () => {
+        clearTimeout(sweepTimer)
+        if (fadeoutTimer) clearTimeout(fadeoutTimer)
+        if (hideTimer) clearTimeout(hideTimer)
+      }
     }
   }, [displayProgress])
 

@@ -4,8 +4,19 @@
  * 创建樱花雨
  * @param config
  */
-const idSakura = 'canvas_sakura'
+const idSakura = 'sakura'
+let sakuraStopRaf = null
+let sakuraDestroyed = false
+let sakuraCleanup = null
 function createSakura() {
+  if (
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return
+  }
+  destroySakura()
+  sakuraDestroyed = false
   var stop, staticx
   var img = new Image()
   img.src =
@@ -18,17 +29,16 @@ function createSakura() {
     this.fn = fn
   }
   Sakura.prototype.draw = function (cxt) {
-    cxt.save()
-    var xc = (5 * this.s) / 5
-    cxt.translate(this.x, this.y)
-    cxt.rotate(this.r)
+    var cos = Math.cos(this.r)
+    var sin = Math.sin(this.r)
+    cxt.setTransform(cos, sin, -sin, cos, this.x, this.y)
     cxt.drawImage(img, 0, 0, 25 * this.s, 30 * this.s)
-    cxt.restore()
   }
-  Sakura.prototype.update = function () {
-    this.x = this.fn.x(this.x, this.y)
-    this.y = this.fn.y(this.y, this.y)
-    this.r = this.fn.r(this.r)
+  Sakura.prototype.update = function (step) {
+    var scale = step || 1
+    this.x = this.fn.x(this.x, this.y, scale)
+    this.y = this.fn.y(this.y, this.y, scale)
+    this.r = this.fn.r(this.r, scale)
     if (
       this.x > window.innerWidth ||
       this.x < 0 ||
@@ -55,15 +65,16 @@ function createSakura() {
   SakuraList.prototype.push = function (sakura) {
     this.list.push(sakura)
   }
-  SakuraList.prototype.update = function () {
+  SakuraList.prototype.update = function (step) {
     for (var i = 0, len = this.list.length; i < len; i++) {
-      this.list[i].update()
+      this.list[i].update(step)
     }
   }
   SakuraList.prototype.draw = function (cxt) {
     for (var i = 0, len = this.list.length; i < len; i++) {
       this.list[i].draw(cxt)
     }
+    cxt.setTransform(1, 0, 0, 1, 0, 0)
   }
   SakuraList.prototype.get = function (i) {
     return this.list[i]
@@ -88,27 +99,28 @@ function createSakura() {
         break
       case 'fnx':
         random = -0.5 + Math.random() * 1
-        ret = function (x, y) {
-          return x + 0.5 * random - 1.7
+        ret = function (x, y, step) {
+          return x + (0.5 * random - 1.7) * (step || 1)
         }
         break
       case 'fny':
         random = 1.5 + Math.random() * 0.7
-        ret = function (x, y) {
-          return y + random
+        ret = function (x, y, step) {
+          return y + random * (step || 1)
         }
         break
       case 'fnr':
         random = Math.random() * 0.03
-        ret = function (r) {
-          return r + random
+        ret = function (r, step) {
+          return r + random * (step || 1)
         }
         break
     }
     return ret
   }
   function startSakura() {
-    requestAnimationFrame =
+    if (sakuraDestroyed) return
+    var raf =
       window.requestAnimationFrame ||
       window.mozRequestAnimationFrame ||
       window.webkitRequestAnimationFrame ||
@@ -123,11 +135,12 @@ function createSakura() {
       'style',
       'position: fixed;left: 0;top: 0;pointer-events: none;'
     )
-    canvas.setAttribute('id', 'sakura')
+    canvas.setAttribute('id', idSakura)
     document.getElementsByTagName('body')[0].appendChild(canvas)
     cxt = canvas.getContext('2d')
+    var petalCount = window.innerWidth <= 768 ? 25 : 40
     var sakuraList = new SakuraList()
-    for (var i = 0; i < 50; i++) {
+    for (var i = 0; i < petalCount; i++) {
       var sakura,
         randomX,
         randomY,
@@ -151,12 +164,75 @@ function createSakura() {
       sakura.draw(cxt)
       sakuraList.push(sakura)
     }
-    stop = requestAnimationFrame(asd)
-    function asd() {
+    var FRAME_INTERVAL_MS = 1000 / 30
+    var lastFrameTime = 0
+    var resizeRafId = null
+    function asd(now) {
+      if (sakuraDestroyed || document.hidden) {
+        stop = null
+        sakuraStopRaf = null
+        return
+      }
+      if (!lastFrameTime) {
+        lastFrameTime = now
+      }
+      var elapsed = now - lastFrameTime
+      if (elapsed < FRAME_INTERVAL_MS) {
+        stop = raf(asd)
+        sakuraStopRaf = stop
+        return
+      }
+      lastFrameTime = now
+      var step = Math.min(3, elapsed / 16.6667)
+      cxt.setTransform(1, 0, 0, 1, 0, 0)
       cxt.clearRect(0, 0, canvas.width, canvas.height)
-      sakuraList.update()
+      sakuraList.update(step)
       sakuraList.draw(cxt)
-      stop = requestAnimationFrame(asd)
+      stop = raf(asd)
+      sakuraStopRaf = stop
+    }
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        if (stop !== null) {
+          window.cancelAnimationFrame(stop)
+          stop = null
+          sakuraStopRaf = null
+        }
+      } else if (!sakuraDestroyed && stop === null) {
+        lastFrameTime = 0
+        stop = raf(asd)
+        sakuraStopRaf = stop
+      }
+    }
+    function handleResize() {
+      if (resizeRafId !== null) return
+      resizeRafId = raf(function () {
+        resizeRafId = null
+        if (!sakuraDestroyed) {
+          canvas.width = window.innerWidth
+          canvas.height = window.innerHeight
+        }
+      })
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('resize', handleResize, { passive: true })
+    sakuraCleanup = function () {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('resize', handleResize)
+      if (resizeRafId !== null) {
+        window.cancelAnimationFrame(resizeRafId)
+        resizeRafId = null
+      }
+      if (stop !== null) {
+        window.cancelAnimationFrame(stop)
+        stop = null
+        sakuraStopRaf = null
+      }
+      staticx = false
+    }
+    if (!document.hidden) {
+      stop = raf(asd)
+      sakuraStopRaf = stop
     }
   }
   img.onload = function () {
@@ -164,12 +240,7 @@ function createSakura() {
   }
   function stopp() {
     if (staticx) {
-      var child = document.getElementById(id)
-      if (child && child.parentNode && child.parentNode.contains(child)) {
-        child.parentNode.removeChild(child)
-        window.cancelAnimationFrame(stop)
-        staticx = false
-      }
+      destroySakura()
     } else {
       startSakura()
     }
@@ -178,6 +249,15 @@ function createSakura() {
 
 // 销毁樱花雨
 function destroySakura() {
+  sakuraDestroyed = true
+  if (typeof sakuraCleanup === 'function') {
+    sakuraCleanup()
+    sakuraCleanup = null
+  }
+  if (sakuraStopRaf !== null) {
+    window.cancelAnimationFrame(sakuraStopRaf)
+    sakuraStopRaf = null
+  }
   const sakura = document.getElementById(idSakura)
   if (sakura && sakura.parentNode && sakura.parentNode.contains(sakura)) {
     sakura.parentNode.removeChild(sakura)

@@ -44,7 +44,10 @@ const Fireworks = () => {
 
     return () => {
       cancelled = true
-      // 在组件卸载时清理资源
+      // 在组件卸载时清理资源和事件监听
+      if (typeof window.destroyFireworks === 'function') {
+        window.destroyFireworks()
+      }
       const fireworksElements = document.getElementsByClassName('fireworks')
       while (fireworksElements.length > 0) {
         fireworksElements[0].parentNode.removeChild(fireworksElements[0])

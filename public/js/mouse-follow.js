@@ -66,6 +66,20 @@ function createMouseCanvas() {
       {
         key: 'init',
         value: function (t) {
+          // 防止重复初始化
+          if (typeof window.destroyMouseCanvas === 'function') {
+            window.destroyMouseCanvas()
+          }
+
+          if (
+            (window.matchMedia &&
+              window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
+            (window.matchMedia &&
+              window.matchMedia('(max-width: 600px)').matches)
+          ) {
+            return
+          }
+
           // 这一段代码的目的是确保浏览器支持 requestAnimationFrame 和 cancelAnimationFrame 这两个函数
           !(function () {
             for (
@@ -148,24 +162,47 @@ function createMouseCanvas() {
           let w = 0
           let p = 0
           let v = 0
+          let rafId = null
+          let isDestroyed = false
+          let resizeRafId = null
+          let canvasOffset = getOffset(canvasDom)
+          let lastMoveTime = Date.now()
+          const IDLE_TIMEOUT_MS = 5000
           g()
           var getColor
           let x = 360 * Math.random()
           var getColor = color || 'hsl(' + x + ',100%,80%)'
-          window.addEventListener('resize', function () {
-            g()
-          })
-          function g() {
-            ;(n = window.innerWidth),
-              (o = window.innerHeight),
-              (canvasDom.width = n),
-              (canvasDom.height = o),
-              (a = n / 2),
-              (h = o / 2)
+          function updateOffset() {
+            canvasOffset = getOffset(canvasDom)
           }
-          window.addEventListener('mousemove', function (t) {
-            ;(a = t.pageX - getOffset(canvasDom).left),
-              (h = t.pageY - getOffset(canvasDom).top),
+          function onResize() {
+            if (resizeRafId !== null) return
+            resizeRafId = window.requestAnimationFrame(function () {
+              resizeRafId = null
+              if (!isDestroyed) {
+                g()
+                updateOffset()
+              }
+            })
+          }
+          function onVisibilityChange() {
+            if (document.hidden) {
+              if (rafId !== null) {
+                window.cancelAnimationFrame(rafId)
+                rafId = null
+              }
+            } else if (!isDestroyed && rafId === null) {
+              lastMoveTime = Date.now()
+              rafId = window.requestAnimationFrame(t)
+            }
+          }
+          function onMouseMove(evt) {
+            lastMoveTime = Date.now()
+            if (!isDestroyed && !document.hidden && rafId === null) {
+              rafId = window.requestAnimationFrame(t)
+            }
+            ;(a = evt.pageX - canvasOffset.left),
+              (h = evt.pageY - canvasOffset.top),
               type == 4 &&
                 (Math.random() <= 0.5
                   ? ((d = Math.random() <= 0.5 ? -10 : n + 10),
@@ -196,8 +233,47 @@ function createMouseCanvas() {
                       wx: a,
                       wy: h
                     })
-          }),
-            (function t() {
+          }
+          window.addEventListener('resize', onResize)
+          window.addEventListener('scroll', updateOffset, { passive: true })
+          document.addEventListener('visibilitychange', onVisibilityChange)
+          window.addEventListener('mousemove', onMouseMove)
+          window.destroyMouseCanvas = function () {
+            isDestroyed = true
+            if (rafId !== null) {
+              window.cancelAnimationFrame(rafId)
+              rafId = null
+            }
+            if (resizeRafId !== null) {
+              window.cancelAnimationFrame(resizeRafId)
+              resizeRafId = null
+            }
+            window.removeEventListener('resize', onResize)
+            window.removeEventListener('scroll', updateOffset)
+            document.removeEventListener('visibilitychange', onVisibilityChange)
+            window.removeEventListener('mousemove', onMouseMove)
+            if (canvasDom && canvasDom.parentNode) {
+              canvasDom.parentNode.removeChild(canvasDom)
+            }
+          }
+          function g() {
+            ;(n = window.innerWidth),
+              (o = window.innerHeight),
+              (canvasDom.width = n),
+              (canvasDom.height = o),
+              (a = n / 2),
+              (h = o / 2)
+          }
+          function t() {
+            if (isDestroyed || document.hidden) {
+              rafId = null
+              return
+            }
+            if (l.length === 0 && Date.now() - lastMoveTime > IDLE_TIMEOUT_MS) {
+              ctx.clearRect(0, 0, n, o)
+              rafId = null
+              return
+            }
               if (type == 1) {
                 ctx.clearRect(0, 0, n, o)
                 for (var e = 0; e < l.length; e++)
@@ -445,8 +521,11 @@ function createMouseCanvas() {
                     --l[e].y,
                     ctx.fillRect(l[e].x, l[e].y, 2, 2),
                     l[e].o <= 0 && (l.splice(e, 1), e--)
-              window.requestAnimationFrame(t)
-            })()
+              rafId = window.requestAnimationFrame(t)
+            }
+            if (!document.hidden) {
+              rafId = window.requestAnimationFrame(t)
+            }
         }
       },
       {
@@ -465,86 +544,169 @@ function createMouseCanvas() {
           let d = 0.5 * h
           let f = 0.5 * s
           let u = !1
-          function e(t) {
-            ;(d = t.clientX - 0.5 * (window.innerWidth - h)),
-              (f = t.clientY - 0.5 * (window.innerHeight - s))
+          let rafId = null
+          let isDestroyed = false
+          let resizeRafId = null
+          let isMobileHidden = false
+          let lastMoveTime = Date.now()
+          const IDLE_TIMEOUT_MS = 5000
+          const FRAME_INTERVAL_MS = 1000 / 45
+          let lastFrameTime = 0
+          function startLoop() {
+            if (isDestroyed || document.hidden || isMobileHidden || rafId !== null) {
+              return
+            }
+            rafId = window.requestAnimationFrame(x)
           }
-          function y(t) {
+          function stopLoop() {
+            if (rafId !== null) {
+              window.cancelAnimationFrame(rafId)
+              rafId = null
+            }
+          }
+          function e(evt) {
+            lastMoveTime = Date.now()
+            ;(d = evt.clientX - 0.5 * (window.innerWidth - h)),
+              (f = evt.clientY - 0.5 * (window.innerHeight - s))
+            startLoop()
+          }
+          function y() {
             u = !0
+            lastMoveTime = Date.now()
+            startLoop()
           }
-          function w(t) {
+          function w() {
             u = !1
           }
-          function p(t) {
-            t.touches.length == 1 &&
-              (t.preventDefault(),
-              (d = t.touches[0].pageX - 0.5 * (window.innerWidth - h)),
-              (f = t.touches[0].pageY - 0.5 * (window.innerHeight - s)))
+          function p(evt) {
+            if (evt.touches.length == 1) {
+              lastMoveTime = Date.now()
+              ;(d = evt.touches[0].pageX - 0.5 * (window.innerWidth - h)),
+                (f = evt.touches[0].pageY - 0.5 * (window.innerHeight - s))
+              startLoop()
+            }
           }
-          function v(t) {
-            t.touches.length == 1 &&
-              (t.preventDefault(),
-              (d = t.touches[0].pageX - 0.5 * (window.innerWidth - h)),
-              (f = t.touches[0].pageY - 0.5 * (window.innerHeight - s)))
+          function v(evt) {
+            if (evt.touches.length == 1) {
+              lastMoveTime = Date.now()
+              ;(d = evt.touches[0].pageX - 0.5 * (window.innerWidth - h)),
+                (f = evt.touches[0].pageY - 0.5 * (window.innerHeight - s))
+              startLoop()
+            }
           }
           function m() {
             ;(h = window.innerWidth),
               (s = window.innerHeight),
               (t.width = h),
               (t.height = s)
+            isMobileHidden = h <= 600
+            if (isMobileHidden) {
+              stopLoop()
+            } else if (!document.hidden && Date.now() - lastMoveTime <= IDLE_TIMEOUT_MS) {
+              startLoop()
+            }
           }
-          function x() {
+          function onResize() {
+            if (resizeRafId !== null) return
+            resizeRafId = window.requestAnimationFrame(function () {
+              resizeRafId = null
+              if (!isDestroyed) m()
+            })
+          }
+          function onVisibilityChange() {
+            if (document.hidden) {
+              stopLoop()
+            } else {
+              lastMoveTime = Date.now()
+              startLoop()
+            }
+          }
+          function x(now) {
+            if (isDestroyed || document.hidden || isMobileHidden) {
+              rafId = null
+              return
+            }
+            if (!u && Date.now() - lastMoveTime > IDLE_TIMEOUT_MS) {
+              o.clearRect(0, 0, o.canvas.width, o.canvas.height)
+              rafId = null
+              return
+            }
+            if (now - lastFrameTime < FRAME_INTERVAL_MS) {
+              rafId = window.requestAnimationFrame(x)
+              return
+            }
+            lastFrameTime = now
             u ? (r += 0.02 * (c - r)) : (r -= 0.02 * (r - l)),
               (r = Math.min(r, c)),
               o.clearRect(0, 0, o.canvas.width, o.canvas.height)
-            for (let t = 0, e = a.length; t < e; t++) {
-              const i = a[t]
-              const n = { x: i.position.x, y: i.position.y }
-              ;(i.offset.x += i.speed),
-                (i.offset.y += i.speed),
-                (i.shift.x += (d - i.shift.x) * i.speed),
-                (i.shift.y += (f - i.shift.y) * i.speed),
-                (i.position.x =
-                  i.shift.x + Math.cos(t + i.offset.x) * (i.orbit * r)),
-                (i.position.y =
-                  i.shift.y + Math.sin(t + i.offset.y) * (i.orbit * r)),
-                (i.position.x = Math.max(Math.min(i.position.x, h), 0)),
-                (i.position.y = Math.max(Math.min(i.position.y, s), 0)),
-                (i.size += 0.01 * (i.targetSize - i.size)),
-                Math.round(i.size) == Math.round(i.targetSize) &&
-                  (i.targetSize = 1 + 2 * Math.random()),
+            for (let idx = 0, len = a.length; idx < len; idx++) {
+              const pt = a[idx]
+              const prevX = pt.position.x
+              const prevY = pt.position.y
+              ;(pt.offset.x += pt.speed),
+                (pt.offset.y += pt.speed),
+                (pt.shift.x += (d - pt.shift.x) * pt.speed),
+                (pt.shift.y += (f - pt.shift.y) * pt.speed),
+                (pt.position.x =
+                  pt.shift.x + Math.cos(idx + pt.offset.x) * (pt.orbit * r)),
+                (pt.position.y =
+                  pt.shift.y + Math.sin(idx + pt.offset.y) * (pt.orbit * r)),
+                (pt.position.x = Math.max(Math.min(pt.position.x, h), 0)),
+                (pt.position.y = Math.max(Math.min(pt.position.y, s), 0)),
+                (pt.size += 0.01 * (pt.targetSize - pt.size)),
+                Math.round(pt.size) == Math.round(pt.targetSize) &&
+                  (pt.targetSize = 1 + 2 * Math.random()),
                 o.beginPath(),
-                (o.fillStyle = i.fillColor),
-                (o.strokeStyle = i.fillColor),
-                (o.lineWidth = i.size),
-                o.moveTo(n.x, n.y),
-                o.lineTo(i.position.x, i.position.y),
+                (o.fillStyle = pt.fillColor),
+                (o.strokeStyle = pt.fillColor),
+                (o.lineWidth = pt.size),
+                o.moveTo(prevX, prevY),
+                o.lineTo(pt.position.x, pt.position.y),
                 o.stroke(),
                 o.arc(
-                  i.position.x,
-                  i.position.y,
-                  i.size / 2,
+                  pt.position.x,
+                  pt.position.y,
+                  pt.size / 2,
                   0,
                   2 * Math.PI,
                   !0
                 ),
                 o.fill()
             }
-            window.requestAnimationFrame(x)
+            rafId = window.requestAnimationFrame(x)
           }
           ;(t = document.getElementById('vixcityCanvas')) &&
             t.getContext &&
             ((o = t.getContext('2d')),
-            window.addEventListener('mousemove', e, !1),
-            window.addEventListener('mousedown', y, !1),
-            window.addEventListener('mouseup', w, !1),
-            document.addEventListener('touchstart', p, !1),
-            document.addEventListener('touchmove', v, !1),
-            window.addEventListener('resize', m, !1),
+            window.addEventListener('mousemove', e, { passive: true }),
+            window.addEventListener('mousedown', y, { passive: true }),
+            window.addEventListener('mouseup', w, { passive: true }),
+            document.addEventListener('touchstart', p, { passive: true }),
+            document.addEventListener('touchmove', v, { passive: true }),
+            window.addEventListener('resize', onResize, { passive: true }),
+            document.addEventListener('visibilitychange', onVisibilityChange),
+            (window.destroyMouseCanvas = function () {
+              isDestroyed = true
+              stopLoop()
+              if (resizeRafId !== null) {
+                window.cancelAnimationFrame(resizeRafId)
+                resizeRafId = null
+              }
+              window.removeEventListener('mousemove', e)
+              window.removeEventListener('mousedown', y)
+              window.removeEventListener('mouseup', w)
+              document.removeEventListener('touchstart', p)
+              document.removeEventListener('touchmove', v)
+              window.removeEventListener('resize', onResize)
+              document.removeEventListener('visibilitychange', onVisibilityChange)
+              if (t && t.parentNode) {
+                t.parentNode.removeChild(t)
+              }
+            }),
             (function () {
               a = []
-              for (let t = 0; t < n; t++) {
-                const e = {
+              for (let idx = 0; idx < n; idx++) {
+                const pt = {
                   size: 1,
                   position: { x: d, y: f },
                   offset: { x: 0, y: 0 },
@@ -556,11 +718,11 @@ function createMouseCanvas() {
                     ((9453632 * Math.random() + 11184810) | 0).toString(16),
                   orbit: 0.5 * i + 0.5 * i * Math.random()
                 }
-                a.push(e)
+                a.push(pt)
               }
             })(),
             m(),
-            x())
+            startLoop())
         }
       },
       {

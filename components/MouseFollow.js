@@ -12,16 +12,22 @@ const MOUSE_FOLLOW = () => {
   const color = siteConfig('MOUSE_FOLLOW_EFFECT_COLOR')
 
   useEffect(() => {
-    loadExternalResource('/js/mouse-follow.js', 'js').then(url => {
+    let cancelled = false
+    loadExternalResource('/js/mouse-follow.js', 'js').then(() => {
+      if (cancelled) return
       window.createMouseCanvas && window.createMouseCanvas()({ type, color })
     })
 
     return () => {
-      // 在组件卸载时清理资源
+      cancelled = true
+      // 在组件卸载时清理资源、动画帧和事件监听
+      if (typeof window.destroyMouseCanvas === 'function') {
+        window.destroyMouseCanvas()
+      }
       const mouseFollowElement = document.getElementById('vixcityCanvas')
       mouseFollowElement?.parentNode?.removeChild(mouseFollowElement)
     }
-  }, [])
+  }, [type, color])
 
   return (
     <>

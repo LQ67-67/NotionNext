@@ -4,10 +4,15 @@ import { loadExternalResource } from '@/lib/utils'
 
 const Sakura = () => {
   useEffect(() => {
-    loadExternalResource('/js/sakura.js', 'js').then(url => {
-        window.createSakura && window.createSakura({})
+    let cancelled = false
+    loadExternalResource('/js/sakura.js', 'js').then(() => {
+      if (cancelled) return
+      window.createSakura && window.createSakura({})
     })
-    return () => window.destroySakura && window.destroySakura()
+    return () => {
+      cancelled = true
+      window.destroySakura && window.destroySakura()
+    }
   }, [])
   return <></>
 }

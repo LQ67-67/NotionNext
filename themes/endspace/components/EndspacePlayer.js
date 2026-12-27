@@ -13,8 +13,7 @@ import {
 let sharedAudio = null
 let sharedAudioList = []
 let sharedPlayOrder = 'list'
-let progressTimer = null
-let mediaGuardTimer = null
+let mediaGuardActive = false
 let playRequestId = 0
 let hasTriedAutoPlay = false
 let sharedState = {
@@ -40,6 +39,18 @@ const parseBoolean = value => {
   return Boolean(value)
 }
 
+const handleExternalMediaPlay = event => {
+  const target = event?.target
+  if (
+    target &&
+    target !== sharedAudio &&
+    (target.tagName === 'AUDIO' || target.tagName === 'VIDEO') &&
+    typeof target.pause === 'function'
+  ) {
+    target.pause()
+  }
+}
+
 const getSharedAudio = () => {
   if (typeof Audio === 'undefined') return null
   if (sharedAudio) return sharedAudio
@@ -55,15 +66,14 @@ const getSharedAudio = () => {
       duration: sharedAudio?.duration || 0
     })
   })
+  sharedAudio.addEventListener('timeupdate', updateProgressFromAudio)
   sharedAudio.addEventListener('play', () => {
     emitSharedState({ isPlaying: true })
-    startProgressTimer()
     startMediaGuard()
   })
   sharedAudio.addEventListener('pause', () => {
     if (!sharedAudio?.ended) {
       emitSharedState({ isPlaying: false })
-      stopProgressTimer()
       stopMediaGuard()
     }
   })
@@ -117,21 +127,6 @@ const updateProgressFromAudio = () => {
   })
 }
 
-const startProgressTimer = () => {
-  if (typeof window === 'undefined') return
-  stopProgressTimer()
-  updateProgressFromAudio()
-  progressTimer = window.setInterval(updateProgressFromAudio, 200)
-}
-
-const stopProgressTimer = () => {
-  if (!progressTimer) return
-  if (typeof window !== 'undefined') {
-    window.clearInterval(progressTimer)
-  }
-  progressTimer = null
-}
-
 const pauseOtherMedia = () => {
   if (typeof document === 'undefined') return
   document.querySelectorAll('audio, video').forEach(media => {
@@ -142,18 +137,19 @@ const pauseOtherMedia = () => {
 }
 
 const startMediaGuard = () => {
-  if (typeof window === 'undefined') return
-  stopMediaGuard()
+  if (typeof document === 'undefined') return
   pauseOtherMedia()
-  mediaGuardTimer = window.setInterval(pauseOtherMedia, 800)
+  if (!mediaGuardActive) {
+    // Event-driven guard replaces 800ms DOM polling
+    document.addEventListener('play', handleExternalMediaPlay, true)
+    mediaGuardActive = true
+  }
 }
 
 const stopMediaGuard = () => {
-  if (!mediaGuardTimer) return
-  if (typeof window !== 'undefined') {
-    window.clearInterval(mediaGuardTimer)
-  }
-  mediaGuardTimer = null
+  if (!mediaGuardActive || typeof document === 'undefined') return
+  document.removeEventListener('play', handleExternalMediaPlay, true)
+  mediaGuardActive = false
 }
 
 const playSharedAudio = async () => {
@@ -166,7 +162,6 @@ const playSharedAudio = async () => {
   } catch (error) {
     console.log('Play prevented:', error)
     emitSharedState({ isPlaying: false })
-    stopProgressTimer()
     stopMediaGuard()
   }
 }
@@ -176,7 +171,6 @@ const pauseSharedPlayer = () => {
     sharedAudio.pause()
   }
   emitSharedState({ isPlaying: false })
-  stopProgressTimer()
   stopMediaGuard()
 }
 

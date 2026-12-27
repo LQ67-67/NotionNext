@@ -18,28 +18,29 @@ const FloatingControls = ({ toc, ...props }) => {
   const [percent, setPercent] = useState(0)
   const [activeSection, setActiveSection] = useState(null)
   
-  // -- TOC Logic --
-  useEffect(() => {
-    window.addEventListener('scroll', updateProgress)
-    window.addEventListener('scroll', actionSectionScrollSpy)
-    return () => {
-        window.removeEventListener('scroll', updateProgress)
-      window.removeEventListener('scroll', actionSectionScrollSpy)
-    }
-  }, [])
+  const progressRafRef = useRef(null)
+  const lastRoundedPercentRef = useRef(0)
 
-  const updateProgress = () => {
-    const scrollTop = window.scrollY
-    const docHeight = document.documentElement.scrollHeight - window.innerHeight
-    const p = docHeight > 0 ? Math.min((scrollTop / docHeight) * 100, 100) : 0
-    setPercent(p)
-  }
+  const updateProgress = useCallback(() => {
+    if (progressRafRef.current !== null) return
+    progressRafRef.current = window.requestAnimationFrame(() => {
+      progressRafRef.current = null
+      const scrollTop = window.scrollY
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight
+      const p = docHeight > 0 ? Math.min((scrollTop / docHeight) * 100, 100) : 0
+      const rounded = Math.round(p)
+      if (rounded !== lastRoundedPercentRef.current) {
+        lastRoundedPercentRef.current = rounded
+        setPercent(rounded)
+      }
+    })
+  }, [])
 
   const actionSectionScrollSpy = useCallback(
     throttle(() => {
       const sections = document.getElementsByClassName('notion-h')
       let prevBBox = null
-      let currentSectionId = activeSection
+      let currentSectionId = null
       for (let i = 0; i < sections.length; ++i) {
         const section = sections[i]
         if (!section || !(section instanceof Element)) continue
@@ -56,10 +57,27 @@ const FloatingControls = ({ toc, ...props }) => {
         }
         break
       }
-      setActiveSection(currentSectionId)
+      setActiveSection(prev => (prev === currentSectionId ? prev : currentSectionId))
     }, 200),
     []
   )
+
+  // -- TOC Logic --
+  useEffect(() => {
+    window.addEventListener('scroll', updateProgress, { passive: true })
+    window.addEventListener('scroll', actionSectionScrollSpy, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', updateProgress)
+      window.removeEventListener('scroll', actionSectionScrollSpy)
+      if (progressRafRef.current !== null) {
+        window.cancelAnimationFrame(progressRafRef.current)
+        progressRafRef.current = null
+      }
+      if (typeof actionSectionScrollSpy.cancel === 'function') {
+        actionSectionScrollSpy.cancel()
+      }
+    }
+  }, [updateProgress, actionSectionScrollSpy])
 
   const handleScrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' })

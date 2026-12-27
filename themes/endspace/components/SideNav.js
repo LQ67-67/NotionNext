@@ -145,13 +145,23 @@ export const SideNav = (props) => {
     return () => cancelAnimationFrame(rafId)
   }, [activeTab])
   
-  // Also update on window resize to prevent stuck indicator
+  // Also update on window resize to prevent stuck indicator (rAF-throttled)
   useEffect(() => {
+    let rafId = null
     const handleResize = () => {
-      updateIndicatorPosition(activeTab)
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        updateIndicatorPosition(activeTab)
+      })
     }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
+    window.addEventListener('resize', handleResize, { passive: true })
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId)
+      }
+    }
   }, [activeTab])
 
   // Render icon component

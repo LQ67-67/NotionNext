@@ -14,26 +14,24 @@ const FloatingToc = ({ toc }) => {
   const [isExpanded, setIsExpanded] = useState(true) // Default expanded
   const tRef = useRef(null)
   const tocIds = useRef([])
+  const progressRafRef = useRef(null)
+  const lastRoundedProgressRef = useRef(0)
 
-  // Listen to scroll events
-  useEffect(() => {
-    window.addEventListener('scroll', actionSectionScrollSpy)
-    window.addEventListener('scroll', updateProgress)
-    actionSectionScrollSpy()
-    updateProgress()
-    return () => {
-      window.removeEventListener('scroll', actionSectionScrollSpy)
-      window.removeEventListener('scroll', updateProgress)
-    }
+  // Update reading progress (rAF-throttled)
+  const updateProgress = useCallback(() => {
+    if (progressRafRef.current !== null) return
+    progressRafRef.current = window.requestAnimationFrame(() => {
+      progressRafRef.current = null
+      const scrollTop = window.scrollY
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight
+      const nextProgress = docHeight > 0 ? Math.min((scrollTop / docHeight) * 100, 100) : 0
+      const rounded = Math.round(nextProgress)
+      if (rounded !== lastRoundedProgressRef.current) {
+        lastRoundedProgressRef.current = rounded
+        setProgress(rounded)
+      }
+    })
   }, [])
-
-  // Update reading progress
-  const updateProgress = () => {
-    const scrollTop = window.scrollY
-    const docHeight = document.documentElement.scrollHeight - window.innerHeight
-    const progress = docHeight > 0 ? Math.min((scrollTop / docHeight) * 100, 100) : 0
-    setProgress(progress)
-  }
 
   // Sync selected TOC item
   const throttleMs = 200
@@ -41,7 +39,7 @@ const FloatingToc = ({ toc }) => {
     throttle(() => {
       const sections = document.getElementsByClassName('notion-h')
       let prevBBox = null
-      let currentSectionId = activeSection
+      let currentSectionId = null
       for (let i = 0; i < sections.length; ++i) {
         const section = sections[i]
         if (!section || !(section instanceof Element)) continue
@@ -58,15 +56,35 @@ const FloatingToc = ({ toc }) => {
         }
         break
       }
-      setActiveSection(currentSectionId)
+      setActiveSection(prev => (prev === currentSectionId ? prev : currentSectionId))
       // Auto scroll TOC
       const ids = tocIds.current
-      if (tRef.current && ids.length > 0) {
-        const index = ids.indexOf(currentSectionId) || 0
+      if (tRef.current && ids.length > 0 && currentSectionId) {
+        const index = Math.max(0, ids.indexOf(currentSectionId))
         tRef.current.scrollTo({ top: 32 * index - 60, behavior: 'smooth' })
       }
-    }, throttleMs)
+    }, throttleMs),
+    []
   )
+
+  // Listen to scroll events
+  useEffect(() => {
+    window.addEventListener('scroll', actionSectionScrollSpy, { passive: true })
+    window.addEventListener('scroll', updateProgress, { passive: true })
+    actionSectionScrollSpy()
+    updateProgress()
+    return () => {
+      window.removeEventListener('scroll', actionSectionScrollSpy)
+      window.removeEventListener('scroll', updateProgress)
+      if (progressRafRef.current !== null) {
+        window.cancelAnimationFrame(progressRafRef.current)
+        progressRafRef.current = null
+      }
+      if (typeof actionSectionScrollSpy.cancel === 'function') {
+        actionSectionScrollSpy.cancel()
+      }
+    }
+  }, [actionSectionScrollSpy, updateProgress])
 
   // Return null if no TOC
   if (!toc || toc.length < 1) {

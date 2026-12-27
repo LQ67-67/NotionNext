@@ -1,7 +1,10 @@
 'use client'
 
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useRef } from 'react'
 import { isBrowser } from '@/lib/utils'
+
+const DEFAULT_LANDSCAPE_BASE = { width: 1440, height: 900 }
+const DEFAULT_PORTRAIT_BASE = { width: 390, height: 844 }
 
 /**
  * Viewport Scale Hook - Endfield-style proportional scaling
@@ -10,24 +13,26 @@ import { isBrowser } from '@/lib/utils'
  * allowing all rem-based measurements to scale proportionally.
  *
  * Algorithm based on Endfield website:
- * - Landscape: design base 1920 x 1080 (standard HD for larger content)
+ * - Landscape: design base 1440 x 900
  * - Portrait: design base 390 x 844 (iPhone 14 size for mobile)
  * - Scales by whichever dimension maintains aspect ratio
  */
 const useViewportScale = (options = {}) => {
   const {
-    // 1440x900 as landscape base for larger content on regular screens (similar to Notion style)
-    landscapeBase = { width: 1440, height: 900 },
-    // 390x844 as portrait base (iPhone 14 size)
-    portraitBase = { width: 390, height: 844 },
+    landscapeBase = DEFAULT_LANDSCAPE_BASE,
+    portraitBase = DEFAULT_PORTRAIT_BASE,
     baseFontSize = 16,
     minFontSize = 14,
     maxFontSize = 24
   } = options
 
-  // Cache previous dimensions to avoid unnecessary updates
-  let _innerWidth = 0
-  let _innerHeight = 0
+  const landscapeWidth = landscapeBase.width
+  const landscapeHeight = landscapeBase.height
+  const portraitWidth = portraitBase.width
+  const portraitHeight = portraitBase.height
+
+  // Persist previous dimensions across renders to avoid unnecessary style recalculations
+  const prevSizeRef = useRef({ width: 0, height: 0 })
 
   const applyScale = useCallback(() => {
     if (!isBrowser) return
@@ -36,37 +41,28 @@ const useViewportScale = (options = {}) => {
     const innerHeight = window.innerHeight
 
     // Skip if dimensions haven't changed
-    if (innerWidth === _innerWidth && innerHeight === _innerHeight) {
+    if (
+      innerWidth === prevSizeRef.current.width &&
+      innerHeight === prevSizeRef.current.height
+    ) {
       return
     }
-    _innerWidth = innerWidth
-    _innerHeight = innerHeight
+    prevSizeRef.current.width = innerWidth
+    prevSizeRef.current.height = innerHeight
 
     let fontSize = baseFontSize
 
     if (innerHeight >= innerWidth) {
-      // Portrait mode: use portrait design base (1080 x 1920)
-      const designWidth = portraitBase.width
-      const designHeight = portraitBase.height
-
-      if (innerWidth / innerHeight > designWidth / designHeight) {
-        // Viewport is wider than design ratio, scale by height
-        fontSize = baseFontSize * (innerHeight / designHeight)
+      if (innerWidth / innerHeight > portraitWidth / portraitHeight) {
+        fontSize = baseFontSize * (innerHeight / portraitHeight)
       } else {
-        // Viewport is taller than design ratio, scale by width
-        fontSize = baseFontSize * (innerWidth / designWidth)
+        fontSize = baseFontSize * (innerWidth / portraitWidth)
       }
     } else {
-      // Landscape mode: use landscape design base (2560 x 1440)
-      const designWidth = landscapeBase.width
-      const designHeight = landscapeBase.height
-
-      if (innerWidth / innerHeight > designWidth / designHeight) {
-        // Viewport is wider than design ratio, scale by height
-        fontSize = baseFontSize * (innerHeight / designHeight)
+      if (innerWidth / innerHeight > landscapeWidth / landscapeHeight) {
+        fontSize = baseFontSize * (innerHeight / landscapeHeight)
       } else {
-        // Viewport is narrower than design ratio, scale by width
-        fontSize = baseFontSize * (innerWidth / designWidth)
+        fontSize = baseFontSize * (innerWidth / landscapeWidth)
       }
     }
 
@@ -80,31 +76,60 @@ const useViewportScale = (options = {}) => {
     // Also set CSS custom properties for additional flexibility
     html.style.setProperty('--endspace-viewport-scale', (fontSize / baseFontSize).toString())
     html.style.setProperty('--endspace-base-font-size', `${fontSize}px`)
-  }, [landscapeBase, portraitBase, baseFontSize, minFontSize, maxFontSize])
+  }, [
+    landscapeWidth,
+    landscapeHeight,
+    portraitWidth,
+    portraitHeight,
+    baseFontSize,
+    minFontSize,
+    maxFontSize
+  ])
 
   useEffect(() => {
     if (!isBrowser) return
 
-    // Apply initial scale immediately
+    // Reset cache on mount / option change so initial scale applies
+    prevSizeRef.current.width = 0
+    prevSizeRef.current.height = 0
     applyScale()
 
-    // Handle resize events
+    let resizeRafId = null
+    let orientationTimerId = null
+
     const handleResize = () => {
-      applyScale()
+      if (resizeRafId !== null) return
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = null
+        applyScale()
+      })
     }
 
-    // Handle orientation change with small delay for browser to settle
     const handleOrientationChange = () => {
-      setTimeout(() => applyScale(), 100)
+      if (orientationTimerId !== null) {
+        window.clearTimeout(orientationTimerId)
+      }
+      orientationTimerId = window.setTimeout(() => {
+        orientationTimerId = null
+        applyScale()
+      }, 100)
     }
 
-    window.addEventListener('resize', handleResize)
-    window.addEventListener('orientationchange', handleOrientationChange)
+    window.addEventListener('resize', handleResize, { passive: true })
+    window.addEventListener('orientationchange', handleOrientationChange, {
+      passive: true
+    })
 
     // Cleanup
     return () => {
       window.removeEventListener('resize', handleResize)
       window.removeEventListener('orientationchange', handleOrientationChange)
+      if (resizeRafId !== null) {
+        window.cancelAnimationFrame(resizeRafId)
+      }
+      if (orientationTimerId !== null) {
+        window.clearTimeout(orientationTimerId)
+      }
       // Reset font-size on unmount
       document.documentElement.style.fontSize = ''
       document.documentElement.style.removeProperty('--endspace-viewport-scale')
